@@ -1,0 +1,35 @@
+{
+  "manifestVersion": 1,
+  "id": "AgentTerm/agentterm-theme-example",
+  "name": "Dusk theme (example)",
+  "version": "1.0.0",
+  "description": "A quiet dark theme in violet-grey with an amber accent, for the interface, the terminal and the editor.",
+  "author": "AgentTerm contributors",
+  "license": "MIT",
+  "homepage": "https://github.com/AgentTerm/agentterm-theme-example",
+  "engines": { "agentterm": ">=0.3.0" },
+  "contributes": {
+    "themes": [
+      {
+        "id": "dusk",
+        "name": "Dusk",
+        "appearance": "dark",
+        "colors": {
+          "bg": "#17161f", "side": "#1c1b26", "panel": "#191821", "tile": "#24222f", "line": "#353344",
+          "muted": "#aaa7ba", "ink": "#e8e5f0", "accent": "#e9b872", "red": "#f2918c", "green": "#93d6a4"
+        },
+        "terminal": {
+          "background": "#17161f", "foreground": "#e4e1ec", "cursor": "#e9b872",
+          "ansi": [
+            "#24222f", "#f2918c", "#93d6a4", "#e9b872", "#8fb4f0", "#c9a3e8", "#7fd0cc", "#c9c6d6",
+            "#85829a", "#f7aaa6", "#aee3bb", "#f1cd98", "#adc9f5", "#d9bdf0", "#a3dedb", "#f3f1f8"
+          ]
+        },
+        "editor": {
+          "comment": "#8d8aa0", "keyword": "#c9a3e8", "string": "#93d6a4", "number": "#e9b872",
+          "type": "#7fd0cc", "function": "#8fb4f0", "variable": "#e8e5f0"
+        }
+      }
+    ]
+  }
+}
