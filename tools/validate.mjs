@@ -121,7 +121,7 @@ export function validateManifest(manifest) {
       }
     });
     if ('args' in item && list(item.args, field + '.args', 0, 16)) item.args.forEach((arg, index) => {
-      if (!isText(arg) || length(arg) > 200) fail(`${field}.args[${index}]`, 'must be a string of at most 200 characters');
+      if (!isText(arg) || length(arg) > 200 || /[\u0000-\u001f\u007f\u2028\u2029]/.test(arg)) fail(`${field}.args[${index}]`, 'must be a string of at most 200 characters without control characters');
     });
   };
   const each = (kind, allowed, check) => {
