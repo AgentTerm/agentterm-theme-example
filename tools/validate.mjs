@@ -19,7 +19,7 @@ export const BUILTIN_AGENTS = Object.freeze(['claude', 'codex', 'gemini', 'grok'
 // Languages the built-in language servers already cover. A plugin cannot replace them.
 export const BUILTIN_LANGUAGES = Object.freeze(['c', 'cpp', 'objective-c', 'swift', 'go', 'rust', 'python']);
 export const PERMISSIONS = Object.freeze(['sessions:read', 'terminal:read', 'terminal:write', 'workspace:read',
-  'workspace:write', 'git:read', 'notifications']);
+  'workspace:write', 'git:read', 'notifications', 'navigate', 'terminal:fill']);
 export const MAX_NETWORK_HOSTS = 8;
 export const CONTRIBUTION_KINDS = Object.freeze(['agents', 'languageServers', 'themes', 'snippets', 'templates', 'commands']);
 // Never packed, at any depth.
@@ -36,6 +36,12 @@ const ICON = /^[MmLlHhVvCcSsQqTtAaZz0-9\s,.+-]+$/;
 const COLOR = /^#(?:[0-9a-fA-F]{3}|[0-9a-fA-F]{6}|[0-9a-fA-F]{8})$/;
 const HOST = /^(?=.{1,253}$)[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?(?:\.[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?)+$/;
 const CONTROL = /[\u0000-\u001f\u007f-\u009f\u2028\u2029]/;
+// A snippet's multi-line text keeps line feeds and tabs; carriage returns and the rest are refused.
+const CONTROL_TEXT = /[\u0000-\u0008\u000b-\u001f\u007f-\u009f\u2028\u2029]/;
+const PARAM = /^[A-Za-z][A-Za-z0-9_]{0,31}$/;
+const PLACEHOLDER = /\{\{([A-Za-z][A-Za-z0-9_]{0,31})\}\}/g;
+export const SNIPPET_TARGETS = Object.freeze(['shell', 'agent', 'any']);
+export const MAX_SNIPPET_PARAMS = 8;
 const THEME_COLORS = ['bg', 'side', 'panel', 'tile', 'line', 'muted', 'ink', 'accent', 'red', 'green'];
 const THEME_TERMINAL = ['background', 'foreground', 'cursor', 'ansi'];
 const THEME_EDITOR = ['comment', 'keyword', 'string', 'number', 'type', 'function', 'variable'];
@@ -107,6 +113,23 @@ export function validateManifest(manifest) {
     }
   }
 
+  // A page the user may open in the browser: shown and opened, never fetched or run by the application.
+  const https = (value, field) => {
+    let ok = isText(value) && value.startsWith('https://') && value.length <= 300 && !CONTROL.test(value) && !/\s/.test(value);
+    if (ok) try {
+      const url = new URL(value);
+      ok = url.protocol === 'https:' && !url.username && !url.password && !/^https:\/\/[^/?#]*@/.test(value) && !value.includes('\\') && !url.hostname.endsWith('.localhost') &&
+        /^(?=.{1,253}$)([a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z][a-z0-9-]{0,61}[a-z0-9]$/.test(url.hostname);
+    } catch { ok = false; }
+    if (!ok) fail(field, 'must be an https:// URL with a host name (not an IP address or localhost) of at most 300 characters');
+  };
+  const line = (value, field, max, min = 1) => {   // one line of text without control characters
+    if (!isText(value)) return fail(field, 'must be a string');
+    if (CONTROL.test(value)) return fail(field, 'must be a single line without control characters');
+    const size = length(value);
+    if (size < min || size > max || min > 0 && !value.trim()) fail(field, `must be ${min}–${max} characters, found ${size}`);
+  };
+
   // Contribution ids are unique inside the plugin, because the application refers to them as "<plugin id>:<contribution id>".
   const seen = new Map();
   const itemId = (item, field, kind) => {
@@ -148,7 +171,8 @@ export function validateManifest(manifest) {
   else if (manifest.contributes) {
     unknown(manifest.contributes, CONTRIBUTION_KINDS, 'contributes.');
 
-    each('agents', ['id', 'name', 'commands', 'args', 'icon'], (item, field) => {
+    each('agents', ['id', 'name', 'commands', 'args', 'icon', 'install'], (item, field) => {
+      if ('install' in item) https(item.install, field + '.install');
       label(item.name, field + '.name');
       if (BUILTIN_AGENTS.includes(item.id)) fail(field + '.id', `"${item.id}" is a built-in assistant`);
       commandFields(item, field);
@@ -159,7 +183,8 @@ export function validateManifest(manifest) {
       }
     });
 
-    each('languageServers', ['id', 'languages', 'commands', 'args', 'options'], (item, field) => {
+    each('languageServers', ['id', 'languages', 'commands', 'args', 'options', 'install'], (item, field) => {
+      if ('install' in item) https(item.install, field + '.install');
       if (list(item.languages, field + '.languages', 1)) item.languages.forEach((language, index) => {
         if (!isText(language) || !language) fail(`${field}.languages[${index}]`, 'must be a Monaco language id');
         else if (BUILTIN_LANGUAGES.includes(language)) {
@@ -172,7 +197,7 @@ export function validateManifest(manifest) {
 
     each('themes', ['id', 'name', 'appearance', 'colors', 'terminal', 'editor'], (item, field) => {
       label(item.name, field + '.name');
-      if (item.appearance !== 'dark') fail(field + '.appearance', 'must be "dark"');
+      if (item.appearance !== 'dark' && item.appearance !== 'light') fail(field + '.appearance', 'must be "dark" or "light"');
       if ('colors' in item) colors(item.colors, field + '.colors', THEME_COLORS);
       if ('editor' in item) colors(item.editor, field + '.editor', THEME_EDITOR);
       if ('terminal' in item) {
@@ -187,11 +212,42 @@ export function validateManifest(manifest) {
       }
     });
 
-    each('snippets', ['id', 'title', 'command'], (item, field) => {
+    each('snippets', ['id', 'title', 'command', 'text', 'target', 'params', 'description', 'group'], (item, field) => {
       label(item.title, field + '.title');
-      if (!isText(item.command) || !item.command) fail(field + '.command', 'must be a non-empty string');
-      else if (length(item.command) > 500) fail(field + '.command', 'must be at most 500 characters');
-      else if (CONTROL.test(item.command)) fail(field + '.command', 'must be a single line without control characters');
+      // command: one line. text: may span lines, and reaches the terminal as one bracketed paste.
+      let body = null, where = field + '.command';
+      if (('command' in item) === ('text' in item)) fail(field, 'needs exactly one of "command" (one line) or "text" (may span lines)');
+      else if ('command' in item) {
+        if (!isText(item.command) || !item.command) fail(where, 'must be a non-empty string');
+        else if (length(item.command) > 500) fail(where, 'must be at most 500 characters');
+        else if (CONTROL.test(item.command)) fail(where, 'must be a single line without control characters');
+        else body = item.command;
+      } else {
+        where = field + '.text';
+        if (!isText(item.text) || !item.text.trim()) fail(where, 'must be a non-empty string');
+        else if (length(item.text) > 4000) fail(where, 'must be at most 4000 characters');
+        else if (CONTROL_TEXT.test(item.text)) fail(where, 'must not contain control characters other than line feeds (\\n) and tabs');
+        else body = item.text;
+      }
+      if ('target' in item && !SNIPPET_TARGETS.includes(item.target)) fail(field + '.target', 'must be "shell", "agent" or "any"');
+      if ('description' in item) line(item.description, field + '.description', 200);
+      if ('group' in item) line(item.group, field + '.group', 30);
+      const names = new Set();
+      if ('params' in item && list(item.params, field + '.params', 1, MAX_SNIPPET_PARAMS)) item.params.forEach((param, index) => {
+        const at = `${field}.params[${index}]`;
+        if (!isObject(param)) return fail(at, 'must be an object');
+        unknown(param, ['name', 'label', 'default'], at + '.');
+        if (!isText(param.name) || !PARAM.test(param.name)) fail(at + '.name', 'must match ^[A-Za-z][A-Za-z0-9_]{0,31}$');
+        else if (names.has(param.name)) fail(at + '.name', `"${param.name}" is declared twice`);
+        else names.add(param.name);
+        if ('label' in param) line(param.label, at + '.label', 60);
+        if ('default' in param) line(param.default, at + '.default', 200, 0);
+      });
+      if (body !== null) {
+        const used = new Set([...body.matchAll(PLACEHOLDER)].map(found => found[1]));
+        for (const name of used) if (!names.has(name)) fail(where, `placeholder {{${name}}} is not declared in params`);
+        for (const name of names) if (!used.has(name)) fail(field + '.params', `parameter "${name}" is not used in the snippet`);
+      }
     });
 
     const agents = Array.isArray(manifest.contributes.agents)
